@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Last Call — a SENSICODE99 game</title>
+<meta name="description" content="Last Call: a fast, free browser bartending game. Read the order, build the drink ingredient by ingredient, land the flair trick for big tips. No downloads, no sign-ups.">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: #070a12; color: #e8edf5;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 18px 12px 28px;
+    background-image: radial-gradient(1100px 500px at 50% -8%, rgba(255,92,168,.12), transparent 60%),
+                      radial-gradient(900px 480px at 85% 0%, rgba(124,92,255,.14), transparent 55%);
+  }
+  header.top { text-align: center; margin-bottom: 10px; }
+  header.top h1 { margin: 0; font-size: 26px; letter-spacing: 3px; font-weight: 900; }
+  header.top h1 .neon { color: #ff5ca8; text-shadow: 0 0 16px rgba(255,92,168,.8); }
+  header.top p { margin: 4px 0 0; color: #9fb0c7; font-size: 13.5px; }
+  header.top a { color: #6ea8ff; }
+  #wrap { width: min(96vw, 980px); }
+  canvas {
+    display: block; width: 100%; height: auto; border-radius: 16px;
+    border: 1px solid #26334d; background: #0b0f17;
+    box-shadow: 0 24px 60px rgba(0,0,0,.55);
+    touch-action: manipulation; cursor: pointer;
+    -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+  }
+  .hint { text-align: center; color: #5f7089; font-size: 12.5px; margin-top: 10px; line-height: 1.6; }
+  footer { margin-top: 12px; color: #5f7089; font-size: 12.5px; text-align: center; }
+  footer a { color: #9fb0c7; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>LAST <span class="neon">CALL</span></h1>
+  <p>A <a href="https://sensicode99.com">SENSICODE99</a> game · read the order · build the drink · land the flair</p>
+</header>
+
+<div id="wrap">
+  <canvas id="game" width="960" height="540" aria-label="Last Call bartending game"></canvas>
+  <p class="hint">Tap a customer to take their order · tap the ingredients <b>in order</b> · tap the customer again to serve.<br>
+  Right after a serve, tap anywhere while the flair bar is up — stop the marker in the gold for bonus tips.</p>
+</div>
+
+<footer>
+  Free in your browser · no downloads · <a href="https://games.sensicode99.com">More SENSICODE99 games</a>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ============================== data ============================== */
+  // ingredient: [label, emoji, pour color]
+  var ING = {
+    tequila:  ['Tequila', '🌵', '#e8d44d'],
+    triplesec:['Triple Sec', '🍾', '#f0a03c'],
+    lime:     ['Lime', '🍋', '#9ed44d'],
+    salt:     ['Salt Rim', '🧂', '#f2f2f2'],
+    rum:      ['Rum', '🥥', '#d9c9a3'],
+    mint:     ['Mint', '🌿', '#3fae5a'],
+    soda:     ['Soda', '🫧', '#cfe8f5'],
+    bourbon:  ['Bourbon', '🥃', '#c47b2d'],
+    bitters:  ['Bitters', '💧', '#8a4b2a'],
+    sugar:    ['Sugar', '🍬', '#f5e9f0'],
+    orange:   ['Orange', '🍊', '#f58a2d'],
+    vodka:    ['Vodka', '🍸', '#e6eef5'],
+    tomato:   ['Tomato', '🍅', '#d63c2f'],
+    lemon:    ['Lemon', '🍋', '#f2dd4d'],
+    spice:    ['Hot Sauce', '🌶️', '#e03a1e'],
+    espresso: ['Espresso', '☕', '#4a2c1a'],
+    coffeeliqueur: ['Coffee Liq.', '🍫', '#5a3a22']
+  };
+  var SHELF = ['tequila', 'bourbon', 'vodka', 'ginless', 'rum', 'triplesec', 'coffeeliqueur', 'lime', 'lemon',
+               'orange', 'mint', 'sugar', 'salt', 'bitters', 'soda', 'tomato', 'spice', 'espresso'];
+  SHELF = SHELF.filter(function (k) { return ING[k]; });
+
+  var DRINKS = [
+    { name: 'Margarita', price: 11, color: '#b8d94e', recipe: ['tequila', 'triplesec', 'lime', 'salt'] },
+    { name: 'Mojito', price: 10, color: '#7ed492', recipe: ['rum', 'mint', 'lime', 'soda'] },
+    { name: 'Old Fashioned', price: 12, color: '#c47b2d', recipe: ['bourbon', 'bitters', 'sugar', 'orange'] },
+    { name: 'Bloody Mary', price: 9, color: '#d63c2f', recipe: ['vodka', 'tomato', 'lemon', 'spice'] },
+    { name: 'Espresso Martini', price: 13, color: '#6b4630', recipe: ['vodka', 'espresso', 'coffeeliqueur'] }
+  ];
+  var FACES = ['🧑', '👩', '🧔', '👵', '👱‍♀️', '🧑‍🦰', '👴', '🧕', '👨‍🦱', '👩‍🦳'];
+
+  /* ============================== stats ============================== */
+  var STATS_KEY = 'sensicode99_game_stats';
+  var GAME_ID = 'last-call';
+  function loadStats() {
+    try { return JSON.parse(localStorage.getItem(STATS_KEY) || '{}') || {}; }
+    catch (e) { return {}; }
+  }
+  function saveStats(patch) {
+    try {
+      var all = loadStats();
+      var s = all[GAME_ID] || { plays: 0, best: 0, bestLabel: '', seconds: 0, lastPlayed: '' };
+      patch(s);
+      all[GAME_ID] = s;
+      localStorage.setItem(STATS_KEY, JSON.stringify(all));
+    } catch (e) { /* private mode: skip */ }
+  }
+
+  /* ============================== canvas ============================== */
+  var W = 960, H = 540;
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+
+  /* ============================== state ============================== */
+  var state = 'menu'; // menu | playing | over
+  var tips = 0, served = 0, combo = 0, bestCombo = 0, hearts = 3;
+  var customers = []; // {id, face, drink, patience, maxPatience, slot, bornAt}
+  var activeId = null;
+  var build = []; // ingredient keys added for the active customer
+  var spawnT = 0, elapsed = 0, nextId = 1;
+  var flair = null; // {t, dir, pos, until}
+  var floaters = []; // {x, y, text, color, t, life}
+  var shakeT = 0; // glass shake animation timer after a spill
+  var playSeconds = 0, statTick = 0;
+  var endStats = null;
+  var pointer = { x: -1, y: -1 };
+
+  var SLOTS = [170, 480, 790]; // customer x centers
+  var CHIP_W = 100, CHIP_H = 40, CHIP_GAP = 6;
+  var SHELF_Y = [448, 494];
+
+  function chipRect(i) {
+    var perRow = Math.ceil(SHELF.length / 2);
+    var row = i < perRow ? 0 : 1;
+    var idx = row === 0 ? i : i - perRow;
+    var rowCount = row === 0 ? perRow : SHELF.length - perRow;
+    var totalW = rowCount * CHIP_W + (rowCount - 1) * CHIP_GAP;
+    var x0 = (W - totalW) / 2;
+    return { x: x0 + idx * (CHIP_W + CHIP_GAP), y: SHELF_Y[row], w: CHIP_W, h: CHIP_H, key: SHELF[i] };
+  }
+  function activeCustomer() {
+    for (var i = 0; i < customers.length; i++) if (customers[i].id === activeId) return customers[i];
+    return null;
+  }
+
+  /* ============================== flow ============================== */
+  function startShift() {
+    state = 'playing';
+    tips = 0; served = 0; combo = 0; bestCombo = 0; hearts = 3;
+    customers = []; activeId = null; build = [];
+    spawnT = 0.4; elapsed = 0; flair = null; floaters = [];
+    playSeconds = 0; statTick = 0; endStats = null;
+    saveStats(function (s) { s.plays += 1; s.lastPlayed = new Date().toISOString(); });
+  }
+  function endShift() {
+    state = 'over';
+    endStats = { tips: tips, served: served, bestCombo: bestCombo };
+    saveStats(function (s) {
+      if (tips > s.best) { s.best = tips; s.bestLabel = '$' + tips + ' tips'; }
+    });
+  }
+  function maxCustomers() { return elapsed < 25 ? 1 : (elapsed < 60 ? 2 : 3); }
+  function spawnCustomer() {
+    var used = {};
+    customers.forEach(function (c) { used[c.slot] = true; });
+    var free = [];
+    for (var i = 0; i < SLOTS.length; i++) if (!used[i]) free.push(i);
+    if (!free.length) return;
+    var slot = free[Math.floor(Math.random() * free.length)];
+    var drink = DRINKS[Math.floor(Math.random() * DRINKS.length)];
+    var maxP = Math.max(11, 19 - elapsed * 0.045);
+    var c = { id: nextId++, face: FACES[Math.floor(Math.random() * FACES.length)], drink: drink,
+              patience: maxP, maxPatience: maxP, slot: slot, bornAt: elapsed };
+    customers.push(c);
+    if (activeId === null) { activeId = c.id; build = []; }
+  }
+  function addFloater(x, y, text, color) {
+    floaters.push({ x: x, y: y, text: text, color: color || '#ffd94d', t: 0, life: 1.15 });
+  }
+  function spill(cx) {
+    build = [];
+    combo = 0;
+    shakeT = 0.35;
+    var c = activeCustomer();
+    if (c) { c.patience = Math.max(1, c.patience - 2.5); addFloater(SLOTS[c.slot], 300, 'SPILLED! 💦', '#6ea8ff'); }
+  }
+  function serve(c) {
+    var frac = c.patience / c.maxPatience;
+    var tip = Math.round(c.drink.price * frac * 0.7);
+    var total = c.drink.price + tip;
+    tips += total; served += 1;
+    combo += 1; bestCombo = Math.max(bestCombo, combo);
+    addFloater(SLOTS[c.slot], 268, '+$' + total + (tip > 0 ? ' (tip $' + tip + ')' : ''), '#7ed492');
+    customers = customers.filter(function (x) { return x.id !== c.id; });
+    build = [];
+    // next customer becomes active
+    activeId = customers.length ? customers[0].id : null;
+    // flair window: 1.5s, marker sweeps; first tap resolves it
+    flair = { t: 0, pos: 0, dir: 1, cx: SLOTS[c.slot] };
+  }
+  function resolveFlair() {
+    if (!flair) return;
+    var GOLD_LO = 0.42, GOLD_HI = 0.58;
+    if (flair.pos >= GOLD_LO && flair.pos <= GOLD_HI) {
+      var bonus = 5 * Math.max(1, combo);
+      tips += bonus;
+      addFloater(flair.cx, 232, 'FLAIR! 🍾 +$' + bonus, '#ff5ca8');
+    } else {
+      addFloater(flair.cx, 232, 'flair missed', '#5f7089');
+    }
+    flair = null;
+  }
+  function tapIngredient(key) {
+    var c = activeCustomer();
+    if (!c) return;
+    var expected = c.drink.recipe[build.length];
+    if (key === expected) {
+      build.push(key);
+      if (build.length === c.drink.recipe.length) serve(c);
+    } else {
+      spill();
+    }
+  }
+  function update(dt) {
+    elapsed += dt;
+    if (flair) {
+      flair.t += dt;
+      flair.pos += flair.dir * dt * 1.5;
+      if (flair.pos > 1) { flair.pos = 1; flair.dir = -1; }
+      if (flair.pos < 0) { flair.pos = 0; flair.dir = 1; }
+      if (flair.t > 1.5) flair = null;
+    }
+    if (shakeT > 0) shakeT -= dt;
+    floaters = floaters.filter(function (f) { f.t += dt; return f.t < f.life; });
+    // spawning
+    spawnT -= dt;
+    if (spawnT <= 0 && customers.length < maxCustomers()) {
+      spawnCustomer();
+      spawnT = Math.max(1.6, 3.6 - elapsed * 0.015);
+    }
+    // patience
+    var walked = [];
+    customers.forEach(function (c) {
+      c.patience -= dt;
+      if (c.patience <= 0) walked.push(c);
+    });
+    walked.forEach(function (c) {
+      customers = customers.filter(function (x) { return x.id !== c.id; });
+      hearts -= 1; combo = 0;
+      addFloater(SLOTS[c.slot], 268, 'walked out! 💔', '#e05656');
+      if (activeId === c.id) { activeId = customers.length ? customers[0].id : null; build = []; }
+    });
+    if (hearts <= 0) { endShift(); return; }
+    // stats seconds
+    playSeconds += dt; statTick += dt;
+    if (statTick >= 5) {
+      var add = Math.floor(playSeconds); playSeconds -= add; statTick = 0;
+      if (add > 0) saveStats(function (s) { s.seconds += add; });
+    }
+  }
+
+  /* ============================== draw ============================== */
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  function drawBar() {
+    var g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, '#171021'); g.addColorStop(0.55, '#100c1c'); g.addColorStop(1, '#0a0812');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    // back shelves + bottles
+    ctx.fillStyle = 'rgba(255,255,255,0.04)';
+    ctx.fillRect(30, 84, W - 60, 3); ctx.fillRect(30, 148, W - 60, 3);
+    var cols = ['#7c5cff', '#ff5ca8', '#6ea8ff', '#ffd94d', '#3fae5a', '#f58a2d'];
+    for (var i = 0; i < 26; i++) {
+      var bx = 44 + i * 35, shelfY = i % 2 === 0 ? 84 : 148;
+      var bh = 26 + ((i * 13) % 16);
+      ctx.fillStyle = cols[i % cols.length] + '55';
+      rr(bx, shelfY - bh, 13, bh, 4); ctx.fill();
+      ctx.fillRect(bx + 4, shelfY - bh - 7, 5, 8);
+    }
+    // neon sign
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '900 30px system-ui, sans-serif';
+    ctx.shadowColor = 'rgba(255,92,168,.9)'; ctx.shadowBlur = 18;
+    ctx.fillStyle = '#ff8ac2';
+    ctx.fillText('LAST CALL', W / 2, 42);
+    ctx.shadowBlur = 0;
+    // counter
+    var cg = ctx.createLinearGradient(0, 318, 0, 360);
+    cg.addColorStop(0, '#5a3a22'); cg.addColorStop(1, '#3a2415');
+    ctx.fillStyle = cg; ctx.fillRect(0, 318, W, 40);
+    ctx.fillStyle = '#2a1a0e'; ctx.fillRect(0, 358, W, 78);
+    ctx.fillStyle = 'rgba(255,217,77,.25)'; ctx.fillRect(0, 318, W, 3);
+  }
+  function drawCustomer(c) {
+    var x = SLOTS[c.slot];
+    var isActive = c.id === activeId;
+    var bob = Math.sin(elapsed * 2 + c.id * 1.7) * 2;
+    // patience bar
+    var pw = 120, frac = Math.max(0, c.patience / c.maxPatience);
+    ctx.fillStyle = 'rgba(255,255,255,.12)'; rr(x - pw / 2, 176, pw, 8, 4); ctx.fill();
+    ctx.fillStyle = frac > 0.5 ? '#7ed492' : (frac > 0.25 ? '#ffd94d' : '#e05656');
+    if (frac > 0) { rr(x - pw / 2, 176, pw * frac, 8, 4); ctx.fill(); }
+    // face
+    ctx.font = '52px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(c.face, x, 224 + bob);
+    if (isActive) {
+      ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(x, 224 + bob, 36, 0, Math.PI * 2); ctx.stroke();
+    }
+    // order bubble
+    var bw = 196, bh = 62, bx = Math.max(8, Math.min(W - bw - 8, x - bw / 2)), by = 92;
+    ctx.fillStyle = isActive ? 'rgba(255,217,77,.14)' : 'rgba(16,22,35,.92)';
+    ctx.strokeStyle = isActive ? '#ffd94d' : '#26334d'; ctx.lineWidth = isActive ? 2 : 1;
+    rr(bx, by, bw, bh, 12); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e8edf5'; ctx.font = '800 16px system-ui, sans-serif';
+    ctx.fillText(c.drink.name + '  $' + c.drink.price, x, by + 19);
+    // recipe icons with progress (only the active build shows progress)
+    ctx.font = '19px system-ui, sans-serif';
+    var rec = c.drink.recipe;
+    var startX = x - (rec.length - 1) * 17;
+    for (var i = 0; i < rec.length; i++) {
+      var done = isActive && i < build.length;
+      ctx.globalAlpha = (isActive && i >= build.length) ? 0.45 : 1;
+      ctx.fillText(done ? '✅' : ING[rec[i]][1], startX + i * 34, by + 44);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function drawGlass() {
+    var c = activeCustomer();
+    var gx = W / 2, gy = 392;
+    var jx = shakeT > 0 ? Math.sin(shakeT * 60) * 4 : 0;
+    ctx.save(); ctx.translate(jx, 0);
+    // glass outline (trapezoid)
+    ctx.strokeStyle = 'rgba(230,238,245,.75)'; ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(gx - 30, gy - 44); ctx.lineTo(gx - 22, gy + 26); ctx.lineTo(gx + 22, gy + 26); ctx.lineTo(gx + 30, gy - 44);
+    ctx.stroke();
+    // layers
+    if (c && build.length) {
+      var layerH = 66 / c.drink.recipe.length;
+      for (var i = 0; i < build.length; i++) {
+        var t = i / c.drink.recipe.length, b = (i + 1) / c.drink.recipe.length;
+        var yTop = gy + 24 - b * 66, yBot = gy + 24 - t * 66;
+        var wTop = 26 - (yTop - (gy - 44)) * 0.09, wBot = 26 - (yBot - (gy - 44)) * 0.09;
+        ctx.fillStyle = ING[build[i]][2];
+        ctx.globalAlpha = 0.88;
+        ctx.beginPath();
+        ctx.moveTo(gx - wBot, yBot); ctx.lineTo(gx + wBot, yBot); ctx.lineTo(gx + wTop, yTop); ctx.lineTo(gx - wTop, yTop);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+    ctx.fillStyle = '#9fb0c7'; ctx.font = '600 12.5px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(c ? ('Building: ' + c.drink.name + ' — ' + build.length + '/' + c.drink.recipe.length) : 'Waiting for a customer…', gx, gy + 44);
+  }
+  function drawShelf() {
+    for (var i = 0; i < SHELF.length; i++) {
+      var r = chipRect(i), ing = ING[r.key];
+      var hover = pointer.x >= r.x && pointer.x <= r.x + r.w && pointer.y >= r.y && pointer.y <= r.y + r.h;
+      ctx.fillStyle = hover ? '#1d2942' : '#131a28';
+      ctx.strokeStyle = '#26334d'; ctx.lineWidth = 1;
+      rr(r.x, r.y, r.w, r.h, 9); ctx.fill(); ctx.stroke();
+      // color dot
+      ctx.fillStyle = ing[2]; ctx.beginPath(); ctx.arc(r.x + 13, r.y + r.h / 2, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#e8edf5'; ctx.font = '600 11.5px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(ing[0], r.x + 23, r.y + r.h / 2 + 1);
+    }
+    ctx.textAlign = 'center';
+  }
+  function drawFlair() {
+    if (!flair) return;
+    var bw = 300, bx = flair.cx - bw / 2, by = 196;
+    bx = Math.max(8, Math.min(W - bw - 8, bx));
+    ctx.fillStyle = 'rgba(16,22,35,.95)'; ctx.strokeStyle = '#ff5ca8'; ctx.lineWidth = 1.5;
+    rr(bx, by, bw, 30, 10); ctx.fill(); ctx.stroke();
+    // gold zone
+    ctx.fillStyle = 'rgba(255,217,77,.85)';
+    ctx.fillRect(bx + bw * 0.42, by + 4, bw * 0.16, 22);
+    // marker
+    var mx = bx + flair.pos * bw;
+    ctx.fillStyle = '#fff'; ctx.fillRect(mx - 2.5, by + 1, 5, 28);
+    ctx.fillStyle = '#ff8ac2'; ctx.font = '800 11.5px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('FLAIR! TAP IN THE GOLD', flair.cx, by - 10);
+    // flipping bottle
+    ctx.save();
+    ctx.translate(flair.cx, by - 34 + Math.sin(flair.t * 9) * 6);
+    ctx.rotate(flair.t * 10);
+    ctx.font = '24px system-ui, sans-serif'; ctx.fillText('🍾', 0, 0);
+    ctx.restore();
+  }
+  function drawHUD() {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.font = '800 19px system-ui, sans-serif'; ctx.fillStyle = '#7ed492';
+    ctx.fillText('💵 $' + tips, 16, 22);
+    ctx.fillStyle = '#e8edf5'; ctx.font = '700 15px system-ui, sans-serif';
+    ctx.fillText('🍹 Served: ' + served, 16, 46);
+    if (combo >= 2) { ctx.fillStyle = '#ffd94d'; ctx.fillText('🔥 Combo x' + combo, 130, 46); }
+    ctx.textAlign = 'right';
+    var heartsStr = '';
+    for (var i = 0; i < 3; i++) heartsStr += i < hearts ? '❤️' : '🖤';
+    ctx.font = '17px system-ui, sans-serif'; ctx.fillText(heartsStr, W - 16, 24);
+  }
+  function drawFloaters() {
+    ctx.textAlign = 'center'; ctx.font = '800 17px system-ui, sans-serif';
+    floaters.forEach(function (f) {
+      ctx.globalAlpha = Math.max(0, 1 - f.t / f.life);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, f.x, f.y - f.t * 34);
+    });
+    ctx.globalAlpha = 1;
+  }
+  function drawButton(x, y, w, h, label, fill) {
+    ctx.fillStyle = fill; rr(x, y, w, h, 12); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '800 19px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+    return { x: x, y: y, w: w, h: h };
+  }
+  var menuBtn = null, againBtn = null;
+  function drawMenu() {
+    drawBar();
+    ctx.fillStyle = 'rgba(7,10,18,.72)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.font = '900 54px system-ui, sans-serif';
+    ctx.shadowColor = 'rgba(255,92,168,.9)'; ctx.shadowBlur = 22;
+    ctx.fillStyle = '#ff8ac2'; ctx.fillText('LAST CALL', W / 2, 148);
+    ctx.shadowBlur = 0;
+    ctx.font = '600 17px system-ui, sans-serif'; ctx.fillStyle = '#e8edf5';
+    ctx.fillText('The bar is packed and you are behind the stick.', W / 2, 196);
+    ctx.font = '400 15px system-ui, sans-serif'; ctx.fillStyle = '#9fb0c7';
+    ctx.fillText('Tap a customer, then tap their ingredients IN ORDER to build the drink.', W / 2, 232);
+    ctx.fillText('Wrong bottle? It spills — and their patience drops.', W / 2, 256);
+    ctx.fillText('Serve fast for tips. Right after a serve, tap in the gold for a FLAIR bonus.', W / 2, 280);
+    ctx.fillText('Three walk-outs and your shift is over.', W / 2, 304);
+    menuBtn = drawButton(W / 2 - 110, 336, 220, 54, 'START SHIFT', '#7c5cff');
+    var all = loadStats(), s = all[GAME_ID];
+    if (s && s.best > 0) {
+      ctx.fillStyle = '#ffd94d'; ctx.font = '700 14.5px system-ui, sans-serif';
+      ctx.fillText('🏆 Best shift: $' + s.best + ' in tips', W / 2, 424);
+    }
+  }
+  function drawOver() {
+    drawBar();
+    ctx.fillStyle = 'rgba(7,10,18,.78)'; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.font = '900 42px system-ui, sans-serif'; ctx.fillStyle = '#ff8ac2';
+    ctx.shadowColor = 'rgba(255,92,168,.8)'; ctx.shadowBlur = 16;
+    ctx.fillText('SHIFT OVER', W / 2, 150);
+    ctx.shadowBlur = 0;
+    ctx.font = '700 21px system-ui, sans-serif'; ctx.fillStyle = '#e8edf5';
+    if (endStats) {
+      ctx.fillText('💵 Tips earned: $' + endStats.tips, W / 2, 208);
+      ctx.font = '600 16.5px system-ui, sans-serif'; ctx.fillStyle = '#9fb0c7';
+      ctx.fillText('🍹 Drinks served: ' + endStats.served, W / 2, 242);
+      ctx.fillText('🔥 Best combo: x' + endStats.bestCombo, W / 2, 270);
+    }
+    againBtn = drawButton(W / 2 - 110, 306, 220, 54, 'NEXT SHIFT', '#7c5cff');
+  }
+  function draw() {
+    ctx.clearRect(0, 0, W, H);
+    if (state === 'menu') { drawMenu(); return; }
+    if (state === 'over') { drawOver(); return; }
+    drawBar();
+    customers.forEach(drawCustomer);
+    drawGlass();
+    drawShelf();
+    drawFlair();
+    drawHUD();
+    drawFloaters();
+  }
+
+  /* ============================== loop ============================== */
+  var lastTs = 0;
+  function frame(ts) {
+    var dt = Math.min(0.05, (ts - lastTs) / 1000 || 0);
+    lastTs = ts;
+    if (state === 'playing') update(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  /* ============================== input ============================== */
+  function toGame(ev) {
+    var rect = canvas.getBoundingClientRect();
+    var cx = (ev.touches && ev.touches[0]) ? ev.touches[0].clientX : ev.clientX;
+    var cy = (ev.touches && ev.touches[0]) ? ev.touches[0].clientY : ev.clientY;
+    return { x: (cx - rect.left) * (W / rect.width), y: (cy - rect.top) * (H / rect.height) };
+  }
+  function inRect(x, y, r) { return r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
+  function onTap(x, y) {
+    if (state === 'menu') { if (inRect(x, y, menuBtn)) startShift(); return; }
+    if (state === 'over') { if (inRect(x, y, againBtn)) startShift(); return; }
+    // flair resolves on the first tap anywhere
+    if (flair) resolveFlair();
+    // customer select / serve
+    for (var i = 0; i < customers.length; i++) {
+      var c = customers[i], cx = SLOTS[c.slot];
+      if (Math.abs(x - cx) < 52 && y > 90 && y < 300) {
+        if (c.id === activeId) {
+          if (build.length === c.drink.recipe.length) serve(c); // (serve is normally automatic)
+        } else { activeId = c.id; build = []; }
+        return;
+      }
+    }
+    // ingredient chips
+    for (var j = 0; j < SHELF.length; j++) {
+      var r = chipRect(j);
+      if (inRect(x, y, r)) { tapIngredient(r.key); return; }
+    }
+  }
+  canvas.addEventListener('pointerdown', function (ev) { var p = toGame(ev); onTap(p.x, p.y); });
+  canvas.addEventListener('pointermove', function (ev) { pointer = toGame(ev); });
+  window.addEventListener('keydown', function (ev) {
+    if (ev.code === 'Space') {
+      ev.preventDefault();
+      if (state === 'playing' && flair) resolveFlair();
+      else if (state !== 'playing') startShift();
+    }
+  });
+
+  /* ============================== test hooks ============================== */
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      ING: ING, DRINKS: DRINKS, SHELF: SHELF,
+      startShift: startShift,
+      spawnCustomer: spawnCustomer,
+      tapIngredient: tapIngredient,
+      resolveFlair: resolveFlair,
+      update: update,
+      chipRect: chipRect,
+      state: function () {
+        return { state: state, tips: tips, served: served, combo: combo, hearts: hearts,
+                 customers: customers, activeId: activeId, build: build.slice(), flair: flair };
+      }
+    };
+  }
+})();
+</script>
+</body>
+</html>
