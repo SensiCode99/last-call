@@ -1,3 +1,7 @@
+![Last Call](assets/banner.svg)
+
+**▶ [Play free](https://games.sensicode99.com/last-call/)** · 📱 Mobile ready · [All SensiCode99 games](https://games.sensicode99.com)
+
 # Last Call 🍸
 
 **The bar is packed and you are behind the stick.** Five real-recipe drinks, a 17-ingredient shelf, and a rail of thirsty customers — build every drink in recipe order, serve it fast, and stop the flair marker in the gold right after a serve for bonus tips.
