@@ -123,14 +123,30 @@
                'orange', 'mint', 'sugar', 'salt', 'bitters', 'soda', 'tomato', 'spice', 'espresso'];
   SHELF = SHELF.filter(function (k) { return ING[k]; });
 
+  // `at` = seconds into the shift when the drink hits the menu — the
+  // rail starts with the classics and the harder builds unlock as the
+  // night heats up. All recipes use the 17-bottle shelf as-is.
   var DRINKS = [
-    { name: 'Margarita', price: 11, color: '#b8d94e', recipe: ['tequila', 'triplesec', 'lime', 'salt'] },
-    { name: 'Mojito', price: 10, color: '#7ed492', recipe: ['rum', 'mint', 'lime', 'soda'] },
-    { name: 'Old Fashioned', price: 12, color: '#c47b2d', recipe: ['bourbon', 'bitters', 'sugar', 'orange'] },
-    { name: 'Bloody Mary', price: 9, color: '#d63c2f', recipe: ['vodka', 'tomato', 'lemon', 'spice'] },
-    { name: 'Espresso Martini', price: 13, color: '#6b4630', recipe: ['vodka', 'espresso', 'coffeeliqueur'] }
+    { name: 'Margarita', price: 11, color: '#b8d94e', at: 0, recipe: ['tequila', 'triplesec', 'lime', 'salt'] },
+    { name: 'Mojito', price: 10, color: '#7ed492', at: 0, recipe: ['rum', 'mint', 'lime', 'soda'] },
+    { name: 'Old Fashioned', price: 12, color: '#c47b2d', at: 0, recipe: ['bourbon', 'bitters', 'sugar', 'orange'] },
+    { name: 'Bloody Mary', price: 9, color: '#d63c2f', at: 0, recipe: ['vodka', 'tomato', 'lemon', 'spice'] },
+    { name: 'Daiquiri', price: 10, color: '#eef3da', at: 0, recipe: ['rum', 'lime', 'sugar'] },
+    { name: 'Screwdriver', price: 8, color: '#f5a83d', at: 0, recipe: ['vodka', 'orange'] },
+    { name: 'Espresso Martini', price: 13, color: '#6b4630', at: 25, recipe: ['vodka', 'espresso', 'coffeeliqueur'] },
+    { name: 'Whiskey Sour', price: 11, color: '#d9a441', at: 35, recipe: ['bourbon', 'lemon', 'sugar'] },
+    { name: 'Lemon Drop', price: 11, color: '#f2e14d', at: 50, recipe: ['vodka', 'triplesec', 'lemon', 'sugar'] },
+    { name: 'Mint Julep', price: 12, color: '#57b06a', at: 65, recipe: ['bourbon', 'mint', 'sugar'] },
+    { name: 'Bloody Maria', price: 9, color: '#cf4433', at: 80, recipe: ['tequila', 'tomato', 'lemon', 'spice'] },
+    { name: 'Whiskey Smash', price: 12, color: '#c98f3d', at: 95, recipe: ['bourbon', 'mint', 'lemon', 'sugar'] },
+    { name: 'Spicy Margarita', price: 12, color: '#c8d94e', at: 110, recipe: ['tequila', 'triplesec', 'lime', 'spice', 'salt'] },
+    { name: 'Mai Tai', price: 13, color: '#e07b39', at: 125, recipe: ['rum', 'triplesec', 'lime', 'orange'] }
   ];
-  var FACES = ['🧑', '👩', '🧔', '👵', '👱‍♀️', '🧑‍🦰', '👴', '🧕', '👨‍🦱', '👩‍🦳'];
+  var FACES = ['🧑', '👩', '🧔', '👵', '👱‍♀️', '🧑‍🦰', '👴', '🧕', '👨‍🦱', '👩‍🦳',
+               '🧑‍🦱', '👩‍🦱', '🧑‍🦳', '👨‍🦰', '🧑‍🎤', '👱'];
+  var NAMES = ['Deb', 'Marcus', 'Priya', 'Tom', 'Alisha', 'Greg', 'Nina', 'Omar',
+               'Sofia', 'Ray', 'June', 'Carlos', 'Maggie', 'Devon', 'Ruth', 'Kenji',
+               'Tara', 'Hank', 'Lena', 'Vince', 'Abby', 'Marco', 'Ivy', 'Sam'];
 
   /* ============================== stats ============================== */
   var STATS_KEY = 'sensicode99_game_stats';
@@ -755,10 +771,12 @@
     for (var i = 0; i < SLOTS.length; i++) if (!used[i]) free.push(i);
     if (!free.length) return;
     var slot = free[Math.floor(Math.random() * free.length)];
-    var drink = DRINKS[Math.floor(Math.random() * DRINKS.length)];
+    var pool = DRINKS.filter(function (d) { return !d.at || elapsed >= d.at; });
+    var drink = pool[Math.floor(Math.random() * pool.length)];
     var maxP = Math.max(11, 19 - elapsed * 0.045);
-    var c = { id: nextId++, face: FACES[Math.floor(Math.random() * FACES.length)], drink: drink,
-              patience: maxP, maxPatience: maxP, slot: slot, bornAt: elapsed };
+    var c = { id: nextId++, face: FACES[Math.floor(Math.random() * FACES.length)],
+              name: NAMES[Math.floor(Math.random() * NAMES.length)], drink: drink,
+              patience: maxP, maxPatience: maxP, slot: slot, bornAt: elapsed, mood: null, moodT: 0 };
     customers.push(c);
     if (activeId === null) { activeId = c.id; build = []; }
   }
@@ -906,6 +924,10 @@
     // face
     ctx.font = '52px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(c.face, x, 224 + bob);
+    // name under the face — regulars have names here
+    ctx.font = '600 12.5px system-ui, sans-serif';
+    ctx.fillStyle = isActive ? '#ffd94d' : '#9fb0c7';
+    ctx.fillText(c.name, x, 270);
     if (isActive) {
       ctx.strokeStyle = '#ffd94d'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(x, 224 + bob, 36, 0, Math.PI * 2); ctx.stroke();
