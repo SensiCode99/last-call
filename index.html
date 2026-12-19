@@ -1108,8 +1108,9 @@
   /* ============================== input ============================== */
   function toGame(ev) {
     var rect = canvas.getBoundingClientRect();
-    var cx = (ev.touches && ev.touches[0]) ? ev.touches[0].clientX : ev.clientX;
-    var cy = (ev.touches && ev.touches[0]) ? ev.touches[0].clientY : ev.clientY;
+    var src = (ev.touches && ev.touches[0]) || (ev.changedTouches && ev.changedTouches[0]);
+    var cx = src ? src.clientX : ev.clientX;
+    var cy = src ? src.clientY : ev.clientY;
     return { x: (cx - rect.left) * (W / rect.width), y: (cy - rect.top) * (H / rect.height) };
   }
   function inRect(x, y, r) { return r && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
@@ -1138,6 +1139,19 @@
   }
   canvas.addEventListener('pointerdown', function (ev) { var p = toGame(ev); onTap(p.x, p.y); });
   canvas.addEventListener('pointermove', function (ev) { pointer = toGame(ev); });
+  /* touch belt-and-braces: the whole game is tapping, so —
+     · keep the page from scrolling/pull-refreshing mid-shift on touch drag,
+     · and on browsers without Pointer Events (older mobile Safari),
+       drive taps from touch events directly. */
+  canvas.addEventListener('touchmove', function (ev) { ev.preventDefault(); }, { passive: false });
+  if (!window.PointerEvent) {
+    canvas.addEventListener('touchstart', function (ev) { pointer = toGame(ev); }, { passive: true });
+    canvas.addEventListener('touchend', function (ev) {
+      ev.preventDefault();
+      var p = toGame(ev);
+      onTap(p.x, p.y);
+    }, { passive: false });
+  }
   window.addEventListener('keydown', function (ev) {
     if (ev.code === 'KeyP' || ev.code === 'Escape') {
       if (state === 'playing') { ev.preventDefault(); togglePause(); }
