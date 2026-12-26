@@ -15,6 +15,7 @@
 - Right after a serve, the flair bar appears: tap (or hit SPACE) while the marker is in the gold zone (0.42–0.58) for a flair bonus that scales with your combo.
 - Tips scale with how much patience is left when you serve — fast is money. Combos build across consecutive serves and reset on a spill or a walk-out.
 - **Three walk-outs ends your shift.** Your best shift (tips) is saved on the device.
+- **The shift runs three minutes.** When the clock runs out it's **last call**: the door closes, you finish whoever is still at the rail, and the shift wraps up with a final tally.
 - **Pause any time** with the ⏸ button or P/Esc — patience meters freeze solid. The shift also auto-pauses if you switch tabs or the window loses focus, because the rail shouldn't punish you for a phone call.
 
 ## The menu

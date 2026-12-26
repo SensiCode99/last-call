@@ -186,5 +186,34 @@ check('a touch tap starts the shift', T.api.state().state === 'playing');
 T.frames(90);
 check('touch-started shift runs and spawns', T.api.state().customers.length >= 1);
 
+/* ---------------- instance 3: shift timer + last call wrap-up ---------------- */
+console.log('— timer instance —');
+const L = loadGame();
+const LA = L.api;
+LA.startShift();
+check('shift opens with the full 3 minutes on the clock',
+  LA.state().SHIFT_LEN === 180 && Math.abs(LA.state().shiftLeft - 180) < 0.01);
+check('not last call at the open', LA.state().lastCall === false);
+
+function serveActive(LA) {
+  const s = LA.state();
+  const c = s.customers.find(x => x.id === s.activeId);
+  if (c) c.drink.recipe.forEach(k => LA.tapIngredient(k));
+  if (LA.state().flair) LA.resolveFlair();
+}
+/* perfect play in half-second steps, all the way to the clock */
+let sawLastCall = false, steps = 0;
+while (LA.state().state === 'playing' && steps < 500) {
+  LA.update(0.5);
+  serveActive(LA);
+  if (LA.state().lastCall) sawLastCall = true;
+  steps++;
+}
+check('last call arrives when the clock runs out', sawLastCall);
+check('perfect play keeps all three hearts to the end', LA.state().hearts === 3);
+check('the shift ends once the rail is finished', LA.state().state === 'over');
+check('ending is a close, not a walk-out', LA.state().endReason === 'close');
+check('the final tally kept the serves', LA.state().served > 0);
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

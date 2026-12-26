@@ -741,6 +741,10 @@
   var endStats = null;
   var pointer = { x: -1, y: -1 };
   var paused = false;
+  var SHIFT_LEN = 180;     /* one shift, in seconds — then last call */
+  var lastCall = false;    /* clock is up: no new customers, finish the rail */
+  var endReason = '';      /* 'close' (ran the clock) | 'hearts' (3 walk-outs) */
+  function shiftLeft() { return Math.max(0, SHIFT_LEN - elapsed); }
   var pauseBtn = null, resumeBtn = null;
 
   var SLOTS = [170, 480, 790]; // customer x centers
@@ -769,14 +773,16 @@
     customers = []; activeId = null; build = [];
     spawnT = 0.4; elapsed = 0; flair = null; floaters = [];
     playSeconds = 0; statTick = 0; endStats = null;
+    lastCall = false; endReason = '';
     saveStats(function (s) { s.plays += 1; s.lastPlayed = new Date().toISOString(); });
     trkPlay();
     AU.start();
   }
-  function endShift() {
+  function endShift(reason) {
     state = 'over';
+    endReason = reason || 'hearts';
     AU.gameOver();
-    endStats = { tips: tips, served: served, bestCombo: bestCombo };
+    endStats = { tips: tips, served: served, bestCombo: bestCombo, reason: endReason };
     saveStats(function (s) {
       if (tips > s.best) { s.best = tips; s.bestLabel = '$' + tips + ' tips'; }
     });
@@ -884,6 +890,10 @@
   }
   function update(dt) {
     elapsed += dt;
+    if (!lastCall && elapsed >= SHIFT_LEN) {
+      lastCall = true;
+      addFloater(W / 2, 210, '🛎️ LAST CALL — finish the rail!', '#ffd94d');
+    }
     if (flair) {
       flair.t += dt;
       flair.pos += flair.dir * dt * 1.5;
@@ -898,9 +908,9 @@
       return s.t < s.life;
     });
     floaters = floaters.filter(function (f) { f.t += dt; return f.t < f.life; });
-    // spawning
+    // spawning (the door closes at last call)
     spawnT -= dt;
-    if (spawnT <= 0 && customers.length < maxCustomers()) {
+    if (!lastCall && spawnT <= 0 && customers.length < maxCustomers()) {
       spawnCustomer();
       spawnT = Math.max(1.6, 3.6 - elapsed * 0.015);
     }
@@ -917,7 +927,8 @@
       AU.walkOut();
       if (activeId === c.id) { activeId = customers.length ? customers[0].id : null; build = []; }
     });
-    if (hearts <= 0) { endShift(); return; }
+    if (hearts <= 0) { endShift('hearts'); return; }
+    if (lastCall && customers.length === 0) { endShift('close'); return; }
     // stats seconds
     playSeconds += dt; statTick += dt;
     if (statTick >= 5) {
@@ -1141,6 +1152,17 @@
     ctx.fillStyle = '#e8edf5'; ctx.font = '700 15px system-ui, sans-serif';
     ctx.fillText('🍹 Served: ' + served, 16, 46);
     if (combo >= 2) { ctx.fillStyle = '#ffd94d'; ctx.fillText('🔥 Combo x' + combo, 130, 46); }
+    // shift clock — and last call, when the clock runs out
+    var left = Math.ceil(shiftLeft());
+    var clock = '🕐 ' + Math.floor(left / 60) + ':' + ('0' + (left % 60)).slice(-2);
+    ctx.textAlign = 'center';
+    if (lastCall) {
+      ctx.font = '800 16px system-ui, sans-serif'; ctx.fillStyle = '#ffd94d';
+      ctx.fillText('🛎️ LAST CALL', W / 2, 24);
+    } else {
+      ctx.font = '700 15px system-ui, sans-serif'; ctx.fillStyle = '#9fb0c7';
+      ctx.fillText(clock, W / 2, 24);
+    }
     ctx.textAlign = 'right';
     var heartsStr = '';
     for (var i = 0; i < 3; i++) heartsStr += i < hearts ? '❤️' : '🖤';
@@ -1205,7 +1227,7 @@
     ctx.fillText('Tap a customer, then tap their ingredients IN ORDER to build the drink.', W / 2, 232);
     ctx.fillText('Wrong bottle? It spills — and their patience drops.', W / 2, 256);
     ctx.fillText('Serve fast for tips. Right after a serve, tap in the gold for a FLAIR bonus.', W / 2, 280);
-    ctx.fillText('Three walk-outs and your shift is over.', W / 2, 304);
+    ctx.fillText('Three walk-outs end it early — otherwise the shift runs three minutes to last call.', W / 2, 304);
     menuBtn = drawButton(W / 2 - 110, 336, 220, 54, 'START SHIFT', '#7c5cff');
     var all = loadStats(), s = all[GAME_ID];
     if (s && s.best > 0) {
@@ -1221,6 +1243,12 @@
     ctx.shadowColor = 'rgba(255,92,168,.8)'; ctx.shadowBlur = 16;
     ctx.fillText('SHIFT OVER', W / 2, 150);
     ctx.shadowBlur = 0;
+    if (endStats) {
+      ctx.font = '600 15.5px system-ui, sans-serif'; ctx.fillStyle = '#ffd94d';
+      ctx.fillText(endStats.reason === 'close'
+        ? '🛎️ Last call — you closed the bar. Final tally:'
+        : 'Three walk-outs ended it early. Final tally:', W / 2, 180);
+    }
     ctx.font = '700 21px system-ui, sans-serif'; ctx.fillStyle = '#e8edf5';
     if (endStats) {
       ctx.fillText('💵 Tips earned: $' + endStats.tips, W / 2, 208);
@@ -1332,7 +1360,8 @@
       state: function () {
         return { state: state, tips: tips, served: served, combo: combo, hearts: hearts,
                  customers: customers, activeId: activeId, build: build.slice(), flair: flair,
-                 paused: paused, elapsed: elapsed };
+                 paused: paused, elapsed: elapsed, shiftLeft: shiftLeft(), lastCall: lastCall,
+                 endReason: endReason, SHIFT_LEN: SHIFT_LEN };
       }
     };
   }
